@@ -50,6 +50,7 @@ Commands
   e                        Open Windows Explorer
   np                       Open Notepad++
   skills                   Run the optional local agent skills script
+  which                    Print a command path or PowerShell binding
   pshelp                   Show this list
 '@
 }
@@ -57,6 +58,31 @@ Commands
 # np: opens Notepad++; e: opens Windows Explorer.
 Set-Alias -Name np -Value "notepad++" -Scope Global
 Set-Alias -Name e -Value "explorer" -Scope Global
+# Remove the earlier profile alias when reloading an existing session.
+$whichAlias = Get-Alias -Name which -Scope Global -ErrorAction SilentlyContinue
+if ($whichAlias -and $whichAlias.Definition -eq 'Get-Command') {
+    Remove-Alias -Name which -Scope Global
+}
+
+function global:which {
+    param(
+        [Parameter(Mandatory, Position = 0)]
+        [string[]]$Name,
+
+        [switch]$All
+    )
+
+    foreach ($command in (Get-Command -Name $Name -All:$All)) {
+        if ($command.CommandType -in 'Application', 'ExternalScript') {
+            $command.Path
+        } elseif ($command.CommandType -eq 'Alias') {
+            "$($command.Name) -> $($command.Definition)"
+        } else {
+            "$($command.Name) ($($command.CommandType))"
+        }
+    }
+}
+
 function global:config {
     if (Test-ProfileCommand "code" "Install VS Code and add its CLI to PATH.") {
         code $PSCommandPath
