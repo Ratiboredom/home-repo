@@ -25,6 +25,35 @@ function global:Test-ProfileCommand {
 # -----------------------------
 # Editor and shell shortcuts
 # -----------------------------
+function global:pshelp {
+    @'
+PowerShell shortcuts
+
+Keys
+  Alt+c                    Pick an immediate subfolder or ..
+  Alt+Shift+c              Pick a subfolder recursively
+  Ctrl+t                   Pick a file or path
+  Ctrl+r                   Search command history
+  Alt+RightArrow           Move forward one word
+
+Commands
+  config / psconfig        Edit the shared profile
+  theme / styles           Edit the prompt theme (also ompconfig, omp-config, omp-styles)
+  pull-home                Pull home-repo from any folder
+  reload / ps-reload       Reload the profile in this shell
+  fo / fz                  Pick a file to open or a folder to enter
+  gsw                      Pick and check out a Git branch
+  z / zi                   Jump to a frequently used folder with zoxide
+  ls / ll / lt / tree      List files or show a directory tree
+  open-history             Open persistent command history
+  forget "text"            Remove history lines containing text
+  e                        Open Windows Explorer
+  np                       Open Notepad++
+  skills                   Run the optional local agent skills script
+  pshelp                   Show this list
+'@
+}
+
 # np: opens Notepad++; e: opens Windows Explorer.
 Set-Alias -Name np -Value "notepad++" -Scope Global
 Set-Alias -Name e -Value "explorer" -Scope Global
@@ -55,6 +84,13 @@ function global:Reload-Profile {
 Set-Alias -Name 'reload'     -Value Reload-Profile -Scope Global -Force
 Set-Alias -Name 'ps-reload'  -Value Reload-Profile -Scope Global -Force
 
+
+function global:pull-home {
+    if (-not (Test-ProfileCommand 'git' 'Add Git to PATH.')) { return }
+
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    git -C $repoRoot pull --ff-only
+}
 
 function global:open-history {
     if ((Get-Command Get-PSReadLineOption -ErrorAction SilentlyContinue) -and
@@ -168,13 +204,83 @@ Set-Alias -Name 'tree' -Value lt -Scope Global -Force
 # PSFzf wires fzf into PSReadLine:
 #   Ctrl+t : select a file/path
 #   Ctrl+r : fuzzy-search command history
-#   Alt+c  : fuzzy-select a directory and cd into it
+#   Alt+c       : pick an immediate subfolder
+#   Alt+Shift+c : pick a directory recursively
 if ((Get-Module -Name PSReadLine) -and (Get-Command fzf -ErrorAction SilentlyContinue) -and
     (Get-Module -ListAvailable -Name PSFzf)) {
     Import-Module PSFzf -Global
     Set-PsFzfOption -PSReadlineChordProvider 'Ctrl+t' `
-                    -PSReadlineChordReverseHistory 'Ctrl+r' `
-                    -PSReadlineChordSetLocation 'Alt+c'
+                    -PSReadlineChordReverseHistory 'Ctrl+r'
+
+    Set-PSReadLineKeyHandler -Chord 'Alt+c' -BriefDescription 'PickImmediateSubfolder' -ScriptBlock {
+        Invoke-ProfileFolderPicker
+    }
+
+    # PSReadLine uses uppercase C for the shifted chord.
+    Set-PSReadLineKeyHandler -Chord 'Alt+C' -BriefDescription 'PickSubfolderRecursively' -ScriptBlock {
+        Invoke-ProfileFolderPicker -Recurse
+    }
+}
+
+function global:Invoke-ProfileFolderPicker {
+    param([switch]$Recurse)
+
+    $location = Get-Location
+    if ($location.Provider.Name -ne 'FileSystem') { return }
+
+    $directories = if ($Recurse -and (Get-Command fd -ErrorAction SilentlyContinue)) {
+        fd --type directory --color never
+    } else {
+        if (-not $Recurse) {
+            $parent = Resolve-Path -LiteralPath '..' -ErrorAction SilentlyContinue
+            if ($parent -and $parent.ProviderPath -ne $location.ProviderPath) { '..' }
+        }
+        Get-ChildItem -LiteralPath . -Directory -Name -Recurse:$Recurse
+    }
+
+    $selected = if ($directories) {
+        # Reserve three rows for the path, result count, and search prompt.
+        $pickerHeight = [Math]::Min($directories.Count + 3, 12)
+        $directories |
+            Invoke-Fzf -Header $location.ProviderPath -Height $pickerHeight |
+            Select-Object -First 1
+    }
+    $previousEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.Encoding]::UTF8
+
+        if ($selected) {
+            $line = $null
+            $cursor = 0
+            [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
+            if (-not $line) {
+                # Submit a visible command and target the exact folder path.
+                $argument = if ($selected -eq '..') {
+                    '..'
+                } else {
+                    $path = Join-Path . $selected
+                    "'" + ($path -replace "['\u2018\u2019]", '$&$&') + "'"
+                }
+                $command = 'Set-Location -LiteralPath'
+                if ((Get-Alias -Name z -ErrorAction SilentlyContinue).Definition -eq '__zoxide_z') {
+                    $command = 'z'
+                }
+                [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt()
+                [Microsoft.PowerShell.PSConsoleReadLine]::Insert("$command $argument")
+                [Microsoft.PowerShell.PSConsoleReadLine]::AcceptLine()
+                return
+            }
+
+            Set-Location -LiteralPath $selected
+        }
+
+        if (-not $directories) {
+            Write-Host "`nNo subfolders to pick."
+        }
+        [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt()
+    } finally {
+        [Console]::OutputEncoding = $previousEncoding
+    }
 }
 
 function global:gsw {

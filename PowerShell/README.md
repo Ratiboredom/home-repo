@@ -28,6 +28,6 @@ A regular VS Code terminal running PowerShell 7 uses the same ConsoleHost loader
 
 Use `config` to open the tracked profile and `theme` to open the prompt theme. Add shared helpers to `Profile.ps1` using `function global:Name` so they stay available after `reload`. Keep personal paths and credentials out of Git.
 
-Commit and push from one PC. On the other PC, run `git pull` from the repo root, then `reload`. Open a new PowerShell session when a helper was removed.
+Commit and push from one PC. On the other PC, run `pull-home` from any directory to pull with `--ff-only`, then run `reload` to apply profile changes. On a PC that has yet to load this helper, use `git pull` from the repo root, then `reload` once. Open a new PowerShell session when a helper was removed.
 
-The profile contains the shortcut definitions and key bindings. The optional `np` alias expects Notepad++ on PATH, and `skills` expects `$HOME\.agents\skills.ps1`.
+`Alt+c` picks an immediate subfolder or `..` to go up. `Alt+Shift+c` searches recursively. Both show the full current path and display the navigation command at an empty prompt. Run `pshelp` for the shortcut list. The optional `np` alias expects Notepad++ on PATH, and `skills` expects `$HOME\.agents\skills.ps1`.
